@@ -9,7 +9,7 @@
   var CFG = window.__SCHOOL_NT__ || {};
   var GAS_MODE = typeof google !== "undefined" && google.script && google.script.run;
   var API = "https://api.rds9.net";
-  var VERSION = "0.2.0";
+  var VERSION = "0.2.1";
 
   /* ---------------- transport ---------------- */
   function gasCall(name, args) {

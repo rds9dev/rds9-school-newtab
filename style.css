@@ -213,3 +213,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .timer-btn:hover { color: var(--ink); border-color: var(--surface-border-hover); }
 .timer-btn.main { background: var(--ink); color: #0c0e12; border-color: transparent; font-weight: 500; margin-left: auto; }
 .timer-btn.main:hover { background: #fff; color: #0c0e12; }
+
+/* v0.2.1: overlap fix — panels never shrink below content; page scrolls instead */
+body { overflow-y: auto; overflow-x: hidden; }
+#app { height: auto; min-height: 100vh; }
+.panel { flex-shrink: 0; }
+.grow { flex: 1 1 auto; }
+.bridge-list { max-height: max(160px, calc(100vh - 360px)); }
+.clock { font-size: clamp(40px, 5vw, 60px); }
+.panel { padding: 12px 14px; }
+.bar-row { margin-top: 6px; }
+.vps-block { margin-top: 9px; padding-top: 8px; }
+.links a { padding: 6px 2px; }
+.timer-disp { font-size: 28px; }
+@media (max-width: 1020px) {
+  .bridge-list { max-height: 46vh; }
+}
