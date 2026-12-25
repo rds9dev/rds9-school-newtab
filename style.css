@@ -20,6 +20,8 @@ body {
   background: #0a0e14;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  caret-color: var(--gold);
+  font-variant-numeric: tabular-nums;
 }
 .sky {
   position: fixed; inset: 0; z-index: -2;
@@ -85,8 +87,8 @@ body {
 }
 .panel:hover { border-color: var(--surface-border-hover); }
 .panel h2 {
-  margin: 0 0 10px; font-size: 11px; font-weight: 500; letter-spacing: .14em;
-  text-transform: uppercase; color: var(--ink-faint);
+  margin: 0 0 10px; font-size: 12px; font-weight: 500;
+  color: var(--ink-dim);
   display: flex; justify-content: space-between; align-items: baseline;
 }
 .panel h2 .sub { letter-spacing: 0; text-transform: none; font-size: 11px; }
@@ -95,8 +97,8 @@ body {
 .health-head.bad { color: var(--down); }
 .health-sub { color: var(--ink-dim); font-size: 12px; margin-top: 4px; line-height: 1.6; }
 .bar-row { display: grid; grid-template-columns: 44px 1fr 64px; gap: 8px; align-items: center; font-size: 11px; color: var(--ink-dim); margin-top: 8px; }
-.bar { height: 5px; border-radius: 3px; background: rgba(232,230,225,.1); overflow: hidden; }
-.bar > div { height: 100%; background: var(--ink-dim); border-radius: 3px; transition: width .6s ease; }
+.bar { height: 5px; border-radius: 999px; background: rgba(232,230,225,.1); overflow: hidden; }
+.bar > div { height: 100%; background: var(--ink-dim); border-radius: 999px; transition: width .6s ease; }
 .bar > div.hot { background: var(--down); }
 .dots { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--up); }
@@ -168,7 +170,7 @@ body {
 }
 .modal h3 { margin: 0 0 6px; font-size: 15px; font-weight: 500; }
 .modal p { font-size: 12px; color: var(--ink-dim); line-height: 1.7; margin: 0 0 12px; }
-.modal label { display: block; font-size: 11px; color: var(--ink-faint); margin: 12px 0 5px; letter-spacing: .08em; }
+.modal label { display: block; font-size: 12px; color: var(--ink-dim); margin: 12px 0 5px; }
 .modal input {
   width: 100%; background: rgba(14,16,22,.8); border: 1px solid var(--surface-border);
   border-radius: 8px; color: var(--ink); padding: 9px 11px; font-size: 13px; outline: none;
@@ -177,7 +179,7 @@ body {
 .ghost-btn { background: none; border: 1px solid var(--surface-border); color: var(--ink-dim); border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 13px; }
 .loading { color: var(--ink-faint); font-size: 13px; padding: 24px; text-align: center; }
 ::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-thumb { background: rgba(232,230,225,.15); border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: rgba(232,230,225,.15); border-radius: 999px; }
 @media (max-width: 1020px) {
   body { overflow: auto; }
   #app { height: auto; min-height: 100vh; }
@@ -185,3 +187,29 @@ body {
   .bridge-list { max-height: 46vh; }
   .moon { right: 6vw; }
 }
+
+::selection { background: var(--gold); color: #141005; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--gold); outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar > div { transition: none; }
+}
+
+/* v0.2.0: two-VPS status + timer */
+.vps-block { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(232,230,225,.07); }
+.vps-head { display: flex; justify-content: space-between; align-items: baseline; }
+.vps-name { font-size: 13px; font-weight: 500; }
+.vps-state { font-size: 11px; color: var(--up); }
+.vps-state.bad { color: var(--down); }
+.bar-row { grid-template-columns: 40px 1fr 92px; }
+.bar-row span:last-child { text-align: right; }
+.timer-disp { font-size: 34px; font-weight: 200; line-height: 1.1; }
+.timer-row { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.timer-btn {
+  background: none; border: 1px solid var(--surface-border); color: var(--ink-dim);
+  border-radius: 8px; padding: 6px 11px; font-size: 12px; cursor: pointer; font-family: inherit;
+}
+.timer-btn:hover { color: var(--ink); border-color: var(--surface-border-hover); }
+.timer-btn.main { background: var(--ink); color: #0c0e12; border-color: transparent; font-weight: 500; margin-left: auto; }
+.timer-btn.main:hover { background: #fff; color: #0c0e12; }

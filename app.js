@@ -9,7 +9,7 @@
   var CFG = window.__SCHOOL_NT__ || {};
   var GAS_MODE = typeof google !== "undefined" && google.script && google.script.run;
   var API = "https://api.rds9.net";
-  var VERSION = CFG.version || "0.1.0";
+  var VERSION = "0.2.0";
 
   /* ---------------- transport ---------------- */
   function gasCall(name, args) {
@@ -114,23 +114,24 @@
   /* left column: health + links */
   var colL = el("div", "col");
   var healthPanel = el("section", "panel");
-  var healthTitle = el("h2"); healthTitle.appendChild(el("span", null, "Server Status"));
+  var healthTitle = el("h2"); healthTitle.appendChild(el("span", null, "サーバー"));
   var healthSub = el("span", "sub", ""); healthTitle.appendChild(healthSub);
   var healthHead = el("div", "health-head", "確認中…");
   var healthDetail = el("div", "health-sub", "");
-  var healthBars = el("div");
+  var healthVps = el("div");
   var healthDots = el("div", "dots");
   healthPanel.appendChild(healthTitle); healthPanel.appendChild(healthHead);
-  healthPanel.appendChild(healthDetail); healthPanel.appendChild(healthBars); healthPanel.appendChild(healthDots);
+  healthPanel.appendChild(healthDetail); healthPanel.appendChild(healthVps); healthPanel.appendChild(healthDots);
   colL.appendChild(healthPanel);
 
   var linksPanel = el("section", "panel grow");
-  var linksTitle = el("h2"); linksTitle.appendChild(el("span", null, "Links"));
+  var linksTitle = el("h2"); linksTitle.appendChild(el("span", null, "リンク"));
   var ytSub = el("span", "sub", ""); linksTitle.appendChild(ytSub);
   var linksEl = el("div", "links");
   [["Linkord", "linkord.net", "https://linkord.net"],
    ["GitHub", "rds9dev", "https://github.com/rds9dev"],
    ["YouTube", "ASDFMC", "https://www.youtube.com/@asdfmc"],
+   ["Classroom", "Google", "https://classroom.google.com"],
    ["Qiita", "rds9", "https://qiita.com/rds9"]].forEach(function (l) {
     var a = el("a"); a.href = l[2]; a.target = "_blank"; a.rel = "noopener";
     a.appendChild(el("span", null, l[0])); a.appendChild(el("span", null, l[1]));
@@ -189,8 +190,23 @@
   spotPanel.appendChild(seekWrap); spotPanel.appendChild(controls); spotPanel.appendChild(volWrap);
   colR.appendChild(spotPanel);
 
+  var timerPanel = el("section", "panel");
+  var timerTitle = el("h2"); timerTitle.appendChild(el("span", null, "タイマー"));
+  var timerSub = el("span", "sub", ""); timerTitle.appendChild(timerSub);
+  var timerDisp = el("div", "timer-disp", "25:00");
+  var timerRow = el("div", "timer-row");
+  var timerPresets = [5, 10, 25].map(function (min) {
+    var b = el("button", "timer-btn", min + "分"); b.type = "button"; b.dataset.min = min;
+    timerRow.appendChild(b); return b;
+  });
+  var timerToggle = el("button", "timer-btn main", "開始"); timerToggle.type = "button";
+  var timerReset = el("button", "timer-btn", "リセット"); timerReset.type = "button";
+  timerRow.appendChild(timerToggle); timerRow.appendChild(timerReset);
+  timerPanel.appendChild(timerTitle); timerPanel.appendChild(timerDisp); timerPanel.appendChild(timerRow);
+  colR.appendChild(timerPanel);
+
   var memoPanel = el("section", "panel grow memo");
-  var memoTitle = el("h2"); memoTitle.appendChild(el("span", null, "Quick Memo"));
+  var memoTitle = el("h2"); memoTitle.appendChild(el("span", null, "メモ"));
   var memoText = el("textarea"); memoText.placeholder = "メモ (自動保存、この端末のみ)";
   var memoStatus = el("div", "memo-status", "");
   memoPanel.appendChild(memoTitle); memoPanel.appendChild(memoText); memoPanel.appendChild(memoStatus);
@@ -269,9 +285,12 @@
   searchForm.addEventListener("submit", function (e) {
     e.preventDefault();
     var q = searchInput.value.trim(); if (!q) return;
-    window.location.href = looksLikeUrl(q)
+    var url = looksLikeUrl(q)
       ? (/^https?:\/\//i.test(q) ? q : "https://" + q)
       : "https://www.google.com/search?q=" + encodeURIComponent(q);
+    // GAS sandbox iframe cannot navigate the top frame; open a new tab.
+    window.open(url, "_blank", "noopener");
+    searchInput.value = "";
   });
   searchInput.focus();
 
@@ -300,34 +319,84 @@
     row.appendChild(el("span", null, right));
     return row;
   }
+  function fmtAge(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    if (sec < 90) return sec + "秒前";
+    if (sec < 5400) return Math.round(sec / 60) + "分前";
+    if (sec < 172800) return Math.round(sec / 3600) + "時間前";
+    return Math.round(sec / 86400) + "日前";
+  }
+  function vpsBlock(name, host, extra) {
+    var block = el("div", "vps-block");
+    var head = el("div", "vps-head");
+    head.appendChild(el("span", "vps-name", name));
+    var online = host && host.status === "online";
+    head.appendChild(el("span", "vps-state" + (online ? "" : " bad"), online ? "稼働中" : "停止 / 不明"));
+    block.appendChild(head);
+    if (!host || !host.memory) {
+      block.appendChild(el("div", "health-sub", "状態を取得できていません"));
+      return block;
+    }
+    if (host.cpu_percent != null) block.appendChild(barRow("CPU", host.cpu_percent, Math.round(host.cpu_percent) + "%"));
+    if (host.memory.percent != null) {
+      block.appendChild(barRow("MEM", host.memory.percent,
+        Math.round(host.memory.percent) + "% " + (host.memory.used_mb / 1024).toFixed(1) + "/" + (host.memory.total_mb / 1024).toFixed(1) + "G"));
+    }
+    if (host.disk && host.disk.percent != null) {
+      block.appendChild(barRow("DISK", host.disk.percent,
+        Math.round(host.disk.percent) + "% " + host.disk.used_gb + "/" + host.disk.total_gb + "G"));
+    }
+    var meta = [];
+    if (host.load) meta.push("load " + host.load.map(function (v) { return Number(v).toFixed(2); }).join(" / "));
+    if (host.uptime_seconds) meta.push("稼働 " + fmtUptime(host.uptime_seconds));
+    if (meta.length) block.appendChild(el("div", "health-sub", meta.join(" · ")));
+    (extra || []).forEach(function (line) { block.appendChild(el("div", "health-sub", line)); });
+    return block;
+  }
   function loadHealth() {
     var started = Date.now();
     rpc("apiHealth", []).then(function (d) {
       var ms = Date.now() - started;
       var services = d.services || {};
       var host = services.vps_host || {};
+      var kyo = services.kyousancraft || {};
       healthHead.textContent = d.operational ? "正常に稼働中" : "一部停止中";
       healthHead.className = "health-head" + (d.operational ? "" : " bad");
       healthSub.textContent = ms + " ms";
       var total = 0, online = 0;
       healthDots.innerHTML = "";
       Object.keys(services).forEach(function (k) {
-        if (k === "vps_host") return;
+        if (k === "vps_host" || k === "kyousancraft") return;
         var svc = services[k] || {};
         total++; if (svc.status === "online") online++;
         var dot = el("span", "dot" + (svc.status === "online" ? "" : " off"));
         dot.title = (svc.bot_name || k) + " — " + (svc.status || "unknown");
         healthDots.appendChild(dot);
       });
-      healthDetail.textContent = "Bot " + online + "/" + total + (host.uptime_seconds ? " · 稼働 " + fmtUptime(host.uptime_seconds) : "");
-      healthBars.innerHTML = "";
-      if (host.cpu_percent != null) healthBars.appendChild(barRow("CPU", host.cpu_percent, Math.round(host.cpu_percent) + "%"));
-      if (host.memory && host.memory.percent != null) healthBars.appendChild(barRow("MEM", host.memory.percent, Math.round(host.memory.percent) + "%"));
-      if (host.disk && host.disk.percent != null) healthBars.appendChild(barRow("DISK", host.disk.percent, Math.round(host.disk.percent) + "%"));
+      var maki = services.makigumo || {};
+      healthDetail.textContent = "Bot " + online + "/" + total +
+        (maki.guilds ? " · まきぐも " + maki.guilds + "サーバー" : "");
+      var kyoExtra = [];
+      if (kyo.bds) {
+        kyoExtra.push("マイクラ " + (kyo.bds.online ? "オンライン" : "オフライン") +
+          " · " + (kyo.bds.players != null ? kyo.bds.players : "?") + "/" + (kyo.bds.max_players || 30) + "人" +
+          (kyo.bds.version ? " · " + kyo.bds.version : ""));
+      }
+      if (kyo.push_age_seconds != null) {
+        kyoExtra.push("状態更新 " + fmtAge(kyo.push_age_seconds) +
+          (kyo.push_age_seconds > 180 ? "（古い）" : ""));
+      }
+      if (kyo.backup_latest) {
+        kyoExtra.push("最新バックアップ " + fmtAge(Date.now() / 1000 - kyo.backup_latest));
+      }
+      healthVps.innerHTML = "";
+      healthVps.appendChild(vpsBlock("rds9 VPS", host, []));
+      healthVps.appendChild(vpsBlock("kyousancraft", kyo, kyoExtra));
     }).catch(function () {
       healthHead.textContent = "取得できませんでした";
       healthHead.className = "health-head bad";
       healthDetail.textContent = "";
+      healthVps.innerHTML = "";
     });
   }
   loadHealth(); setInterval(function () { if (!document.hidden) loadHealth(); }, 60 * 1000);
@@ -483,6 +552,47 @@
   });
   volBar.addEventListener("change", function () { spotControl({ action: "volume", value: parseInt(volBar.value, 10) }); });
   loadSpotify();
+
+  /* ---------------- timer ---------------- */
+  var timerTotal = 25 * 60, timerLeft = timerTotal, timerEndAt = 0, timerInt = null;
+  function renderTimer() {
+    timerDisp.textContent = fmtTime(timerLeft);
+    timerToggle.textContent = timerInt ? "一時停止" : (timerLeft < timerTotal && timerLeft > 0 ? "再開" : "開始");
+    timerSub.textContent = timerLeft === 0 ? "終了" : "";
+  }
+  function stopTimer() { if (timerInt) clearInterval(timerInt); timerInt = null; }
+  function beep() {
+    try {
+      var ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.25, 0.5].forEach(function (off) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = 880; g.gain.value = 0.08;
+        o.connect(g); g.connect(ctx.destination);
+        o.start(ctx.currentTime + off); o.stop(ctx.currentTime + off + 0.18);
+      });
+    } catch (e) {}
+  }
+  timerPresets.forEach(function (b) {
+    b.addEventListener("click", function () {
+      stopTimer(); timerTotal = Number(b.dataset.min) * 60; timerLeft = timerTotal;
+      document.title = "新しいタブ"; renderTimer();
+    });
+  });
+  timerToggle.addEventListener("click", function () {
+    if (timerInt) { stopTimer(); renderTimer(); return; }
+    if (timerLeft <= 0) timerLeft = timerTotal;
+    timerEndAt = Date.now() + timerLeft * 1000;
+    timerInt = setInterval(function () {
+      timerLeft = Math.max(0, Math.round((timerEndAt - Date.now()) / 1000));
+      if (timerLeft <= 0) { stopTimer(); beep(); document.title = "タイマー終了"; }
+      renderTimer();
+    }, 250);
+    renderTimer();
+  });
+  timerReset.addEventListener("click", function () {
+    stopTimer(); timerLeft = timerTotal; document.title = "新しいタブ"; renderTimer();
+  });
+  renderTimer();
 
   /* ---------------- memo ---------------- */
   try { memoText.value = localStorage.getItem("schoolNtMemo") || ""; } catch (e) {}
