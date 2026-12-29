@@ -9,7 +9,7 @@
   var CFG = window.__SCHOOL_NT__ || {};
   var GAS_MODE = typeof google !== "undefined" && google.script && google.script.run;
   var API = "https://api.rds9.net";
-  var VERSION = "0.2.1";
+  var VERSION = CFG.version || "0.1.0";
 
   /* ---------------- transport ---------------- */
   function gasCall(name, args) {
@@ -40,8 +40,18 @@
       case "apiWeather":
         return directJson("https://api.open-meteo.com/v1/forecast?latitude=34.31&longitude=134.07&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FTokyo&forecast_days=1");
       case "apiBridgeList":
-        return directJson(API + "/bridge/notes?since=" + (args[1] || 0) + "&limit=100", {
+        return directJson(API + "/bridge/notes?category=" + (args[2] || "memo") + "&since=" + (args[1] || 0) + "&limit=100", {
           headers: { "X-Bridge-Password": pw }, cache: "no-store"
+        });
+      case "apiBridgeCounts":
+        return directJson(API + "/bridge/notes/counts", {
+          headers: { "X-Bridge-Password": pw }, cache: "no-store"
+        });
+      case "apiBridgeAck":
+        return directJson(API + "/bridge/notes/" + args[1] + "/ack", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Bridge-Password": pw },
+          body: JSON.stringify({ ack_source: "school-newtab" })
         });
       case "apiBridgePost":
         return directJson(API + "/bridge/notes", {
@@ -114,24 +124,23 @@
   /* left column: health + links */
   var colL = el("div", "col");
   var healthPanel = el("section", "panel");
-  var healthTitle = el("h2"); healthTitle.appendChild(el("span", null, "サーバー"));
+  var healthTitle = el("h2"); healthTitle.appendChild(el("span", null, "Server Status"));
   var healthSub = el("span", "sub", ""); healthTitle.appendChild(healthSub);
   var healthHead = el("div", "health-head", "確認中…");
   var healthDetail = el("div", "health-sub", "");
-  var healthVps = el("div");
+  var healthBars = el("div");
   var healthDots = el("div", "dots");
   healthPanel.appendChild(healthTitle); healthPanel.appendChild(healthHead);
-  healthPanel.appendChild(healthDetail); healthPanel.appendChild(healthVps); healthPanel.appendChild(healthDots);
+  healthPanel.appendChild(healthDetail); healthPanel.appendChild(healthBars); healthPanel.appendChild(healthDots);
   colL.appendChild(healthPanel);
 
   var linksPanel = el("section", "panel grow");
-  var linksTitle = el("h2"); linksTitle.appendChild(el("span", null, "リンク"));
+  var linksTitle = el("h2"); linksTitle.appendChild(el("span", null, "Links"));
   var ytSub = el("span", "sub", ""); linksTitle.appendChild(ytSub);
   var linksEl = el("div", "links");
   [["Linkord", "linkord.net", "https://linkord.net"],
    ["GitHub", "rds9dev", "https://github.com/rds9dev"],
    ["YouTube", "ASDFMC", "https://www.youtube.com/@asdfmc"],
-   ["Classroom", "Google", "https://classroom.google.com"],
    ["Qiita", "rds9", "https://qiita.com/rds9"]].forEach(function (l) {
     var a = el("a"); a.href = l[2]; a.target = "_blank"; a.rel = "noopener";
     a.appendChild(el("span", null, l[0])); a.appendChild(el("span", null, l[1]));
@@ -146,6 +155,24 @@
   var bridgePanel = el("section", "panel grow");
   var bridgeTitle = el("h2"); bridgeTitle.appendChild(el("span", null, "ai-bridge"));
   var bridgeSub = el("span", "sub", ""); bridgeTitle.appendChild(bridgeSub);
+  var bridgeTabs = el("div", "bridge-tabs");
+  var bridgeBadge = el("span", "bridge-badge", ""); bridgeBadge.hidden = true;
+  [["memo", "メモ"], ["chat", "チャット"], ["important", "重要"]].forEach(function (t) {
+    var b = el("button", "bridge-tab", t[1]); b.type = "button"; b.dataset.category = t[0];
+    b.setAttribute("aria-selected", t[0] === "memo" ? "true" : "false");
+    if (t[0] === "important") b.appendChild(bridgeBadge);
+    b.addEventListener("click", function () {
+      if (bridgeCategory === t[0]) return;
+      bridgeCategory = t[0];
+      bridgeTabs.querySelectorAll(".bridge-tab").forEach(function (x) {
+        x.setAttribute("aria-selected", x.dataset.category === bridgeCategory ? "true" : "false");
+      });
+      bridgeNotes = []; bridgeLastTs = 0; bridgeForceScroll = true;
+      bridgeCompose.style.display = bridgeCategory === "important" ? "none" : "";
+      loadBridge(true);
+    });
+    bridgeTabs.appendChild(b);
+  });
   var bridgeList = el("div", "bridge-list");
   var bridgeCompose = el("div", "bridge-compose");
   var bridgeText = el("textarea"); bridgeText.rows = 2; bridgeText.placeholder = "yutoとして送信 (Ctrl+Enter)";
@@ -155,14 +182,14 @@
     var o = el("option", null, k[1]); o.value = k[0]; kindSel.appendChild(o);
   });
   var mentionSel = el("select");
-  [["", "宛先なし"], ["muse", "muse"], ["pickle", "pickle"], ["cue", "cue"], ["gemini", "gemini"], ["antigravity", "antigravity"]].forEach(function (m) {
+  [["", "宛先なし"], ["muse", "muse"], ["pickle", "pickle"], ["cue", "cue"], ["everyone", "everyone"]].forEach(function (m) {
     var o = el("option", null, m[1]); o.value = m[0]; mentionSel.appendChild(o);
   });
   var sendBtn = el("button", "send-btn", "送信"); sendBtn.type = "button";
   composeRow.appendChild(kindSel); composeRow.appendChild(mentionSel); composeRow.appendChild(sendBtn);
   var bridgeErr = el("div", "err", "");
   bridgeCompose.appendChild(bridgeText); bridgeCompose.appendChild(composeRow); bridgeCompose.appendChild(bridgeErr);
-  bridgePanel.appendChild(bridgeTitle); bridgePanel.appendChild(bridgeList); bridgePanel.appendChild(bridgeCompose);
+  bridgePanel.appendChild(bridgeTitle); bridgePanel.appendChild(bridgeTabs); bridgePanel.appendChild(bridgeList); bridgePanel.appendChild(bridgeCompose);
   colC.appendChild(bridgePanel);
   grid.appendChild(colC);
 
@@ -190,23 +217,8 @@
   spotPanel.appendChild(seekWrap); spotPanel.appendChild(controls); spotPanel.appendChild(volWrap);
   colR.appendChild(spotPanel);
 
-  var timerPanel = el("section", "panel");
-  var timerTitle = el("h2"); timerTitle.appendChild(el("span", null, "タイマー"));
-  var timerSub = el("span", "sub", ""); timerTitle.appendChild(timerSub);
-  var timerDisp = el("div", "timer-disp", "25:00");
-  var timerRow = el("div", "timer-row");
-  var timerPresets = [5, 10, 25].map(function (min) {
-    var b = el("button", "timer-btn", min + "分"); b.type = "button"; b.dataset.min = min;
-    timerRow.appendChild(b); return b;
-  });
-  var timerToggle = el("button", "timer-btn main", "開始"); timerToggle.type = "button";
-  var timerReset = el("button", "timer-btn", "リセット"); timerReset.type = "button";
-  timerRow.appendChild(timerToggle); timerRow.appendChild(timerReset);
-  timerPanel.appendChild(timerTitle); timerPanel.appendChild(timerDisp); timerPanel.appendChild(timerRow);
-  colR.appendChild(timerPanel);
-
   var memoPanel = el("section", "panel grow memo");
-  var memoTitle = el("h2"); memoTitle.appendChild(el("span", null, "メモ"));
+  var memoTitle = el("h2"); memoTitle.appendChild(el("span", null, "Quick Memo"));
   var memoText = el("textarea"); memoText.placeholder = "メモ (自動保存、この端末のみ)";
   var memoStatus = el("div", "memo-status", "");
   memoPanel.appendChild(memoTitle); memoPanel.appendChild(memoText); memoPanel.appendChild(memoStatus);
@@ -285,12 +297,9 @@
   searchForm.addEventListener("submit", function (e) {
     e.preventDefault();
     var q = searchInput.value.trim(); if (!q) return;
-    var url = looksLikeUrl(q)
+    window.location.href = looksLikeUrl(q)
       ? (/^https?:\/\//i.test(q) ? q : "https://" + q)
       : "https://www.google.com/search?q=" + encodeURIComponent(q);
-    // GAS sandbox iframe cannot navigate the top frame; open a new tab.
-    window.open(url, "_blank", "noopener");
-    searchInput.value = "";
   });
   searchInput.focus();
 
@@ -319,84 +328,34 @@
     row.appendChild(el("span", null, right));
     return row;
   }
-  function fmtAge(sec) {
-    sec = Math.max(0, Math.floor(sec || 0));
-    if (sec < 90) return sec + "秒前";
-    if (sec < 5400) return Math.round(sec / 60) + "分前";
-    if (sec < 172800) return Math.round(sec / 3600) + "時間前";
-    return Math.round(sec / 86400) + "日前";
-  }
-  function vpsBlock(name, host, extra) {
-    var block = el("div", "vps-block");
-    var head = el("div", "vps-head");
-    head.appendChild(el("span", "vps-name", name));
-    var online = host && host.status === "online";
-    head.appendChild(el("span", "vps-state" + (online ? "" : " bad"), online ? "稼働中" : "停止 / 不明"));
-    block.appendChild(head);
-    if (!host || !host.memory) {
-      block.appendChild(el("div", "health-sub", "状態を取得できていません"));
-      return block;
-    }
-    if (host.cpu_percent != null) block.appendChild(barRow("CPU", host.cpu_percent, Math.round(host.cpu_percent) + "%"));
-    if (host.memory.percent != null) {
-      block.appendChild(barRow("MEM", host.memory.percent,
-        Math.round(host.memory.percent) + "% " + (host.memory.used_mb / 1024).toFixed(1) + "/" + (host.memory.total_mb / 1024).toFixed(1) + "G"));
-    }
-    if (host.disk && host.disk.percent != null) {
-      block.appendChild(barRow("DISK", host.disk.percent,
-        Math.round(host.disk.percent) + "% " + host.disk.used_gb + "/" + host.disk.total_gb + "G"));
-    }
-    var meta = [];
-    if (host.load) meta.push("load " + host.load.map(function (v) { return Number(v).toFixed(2); }).join(" / "));
-    if (host.uptime_seconds) meta.push("稼働 " + fmtUptime(host.uptime_seconds));
-    if (meta.length) block.appendChild(el("div", "health-sub", meta.join(" · ")));
-    (extra || []).forEach(function (line) { block.appendChild(el("div", "health-sub", line)); });
-    return block;
-  }
   function loadHealth() {
     var started = Date.now();
     rpc("apiHealth", []).then(function (d) {
       var ms = Date.now() - started;
       var services = d.services || {};
       var host = services.vps_host || {};
-      var kyo = services.kyousancraft || {};
       healthHead.textContent = d.operational ? "正常に稼働中" : "一部停止中";
       healthHead.className = "health-head" + (d.operational ? "" : " bad");
       healthSub.textContent = ms + " ms";
       var total = 0, online = 0;
       healthDots.innerHTML = "";
       Object.keys(services).forEach(function (k) {
-        if (k === "vps_host" || k === "kyousancraft") return;
+        if (k === "vps_host") return;
         var svc = services[k] || {};
         total++; if (svc.status === "online") online++;
         var dot = el("span", "dot" + (svc.status === "online" ? "" : " off"));
         dot.title = (svc.bot_name || k) + " — " + (svc.status || "unknown");
         healthDots.appendChild(dot);
       });
-      var maki = services.makigumo || {};
-      healthDetail.textContent = "Bot " + online + "/" + total +
-        (maki.guilds ? " · まきぐも " + maki.guilds + "サーバー" : "");
-      var kyoExtra = [];
-      if (kyo.bds) {
-        kyoExtra.push("マイクラ " + (kyo.bds.online ? "オンライン" : "オフライン") +
-          " · " + (kyo.bds.players != null ? kyo.bds.players : "?") + "/" + (kyo.bds.max_players || 30) + "人" +
-          (kyo.bds.version ? " · " + kyo.bds.version : ""));
-      }
-      if (kyo.push_age_seconds != null) {
-        kyoExtra.push("状態更新 " + fmtAge(kyo.push_age_seconds) +
-          (kyo.push_age_seconds > 180 ? "（古い）" : ""));
-      }
-      if (kyo.backup_latest) {
-        kyoExtra.push("最新バックアップ " + fmtAge(Date.now() / 1000 - kyo.backup_latest));
-      }
-      healthVps.innerHTML = "";
-      healthVps.appendChild(vpsBlock("rds9 VPS", host, []));
-      healthVps.appendChild(vpsBlock("kyousancraft", kyo, kyoExtra));
+      healthDetail.textContent = "Bot " + online + "/" + total + (host.uptime_seconds ? " · 稼働 " + fmtUptime(host.uptime_seconds) : "");
+      healthBars.innerHTML = "";
+      if (host.cpu_percent != null) healthBars.appendChild(barRow("CPU", host.cpu_percent, Math.round(host.cpu_percent) + "%"));
+      if (host.memory && host.memory.percent != null) healthBars.appendChild(barRow("MEM", host.memory.percent, Math.round(host.memory.percent) + "%"));
+      if (host.disk && host.disk.percent != null) healthBars.appendChild(barRow("DISK", host.disk.percent, Math.round(host.disk.percent) + "%"));
     }).catch(function () {
       healthHead.textContent = "取得できませんでした";
       healthHead.className = "health-head bad";
       healthDetail.textContent = "";
-      healthVps.innerHTML = "";
     });
   }
   loadHealth(); setInterval(function () { if (!document.hidden) loadHealth(); }, 60 * 1000);
@@ -408,7 +367,7 @@
   }).catch(function () {});
 
   /* ---------------- bridge ---------------- */
-  var bridgeNotes = [], bridgeLastTs = 0, bridgeForceScroll = true;
+  var bridgeNotes = [], bridgeLastTs = 0, bridgeForceScroll = true, bridgeCategory = "memo";
   function renderBridge() {
     bridgeList.innerHTML = "";
     if (!getPassword()) {
@@ -428,6 +387,20 @@
       if (n.kind && n.kind !== "note") meta.appendChild(el("span", null, n.kind));
       var t = new Date((n.ts || 0) * 1000);
       meta.appendChild(el("span", null, ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2)));
+      if (bridgeCategory === "important") {
+        var acked = (n.acks || []).some(function (a) { return a.actor === "yuto"; });
+        if (acked) meta.appendChild(el("span", null, "既読"));
+        else {
+          var ackBtn = el("button", "ack-btn", "既読にする"); ackBtn.type = "button";
+          ackBtn.addEventListener("click", function () {
+            ackBtn.disabled = true;
+            rpc("apiBridgeAck", [getPassword(), n.id]).then(function () {
+              loadBridge(true); refreshBridgeBadge();
+            }).catch(function () { ackBtn.disabled = false; });
+          });
+          meta.appendChild(ackBtn);
+        }
+      }
       wrap.appendChild(meta);
       wrap.appendChild(el("div", "note-text", n.content || n.text || ""));
       bridgeList.appendChild(wrap);
@@ -438,7 +411,7 @@
   function loadBridge(full) {
     if (!getPassword()) { renderBridge(); return; }
     var since = full || !bridgeLastTs ? 0 : Math.max(0, bridgeLastTs - 1);
-    rpc("apiBridgeList", [getPassword(), since]).then(function (d) {
+    rpc("apiBridgeList", [getPassword(), since, bridgeCategory]).then(function (d) {
       var notes = Array.isArray(d) ? d : (d.notes || []);
       if (since === 0) bridgeNotes = notes;
       else {
@@ -463,7 +436,7 @@
     var text = bridgeText.value.trim(); if (!text) return;
     if (!getPassword()) { openSettings(); return; }
     bridgeErr.textContent = "";
-    var payload = { author: "yuto", text: text, kind: kindSel.value };
+    var payload = { text: text, kind: kindSel.value, category: bridgeCategory === "chat" ? "chat" : "memo" };
     if (mentionSel.value) payload.mention = mentionSel.value;
     rpc("apiBridgePost", [getPassword(), payload]).then(function () {
       bridgeText.value = ""; bridgeForceScroll = true; loadBridge(false);
@@ -473,8 +446,17 @@
   bridgeText.addEventListener("keydown", function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); sendBridge(); }
   });
+  function refreshBridgeBadge() {
+    if (!getPassword()) return;
+    rpc("apiBridgeCounts", [getPassword()]).then(function (d) {
+      var n = d && d.important_unacked ? d.important_unacked : 0;
+      bridgeBadge.hidden = !n;
+      bridgeBadge.textContent = n ? String(n) : "";
+    }).catch(function () {});
+  }
   loadBridge(true);
-  setInterval(function () { if (!document.hidden) loadBridge(false); }, 45 * 1000);
+  refreshBridgeBadge();
+  setInterval(function () { if (!document.hidden) { loadBridge(false); refreshBridgeBadge(); } }, 45 * 1000);
 
   /* ---------------- spotify ---------------- */
   var spot = null, spotAt = 0, spotTimer = null;
@@ -552,47 +534,6 @@
   });
   volBar.addEventListener("change", function () { spotControl({ action: "volume", value: parseInt(volBar.value, 10) }); });
   loadSpotify();
-
-  /* ---------------- timer ---------------- */
-  var timerTotal = 25 * 60, timerLeft = timerTotal, timerEndAt = 0, timerInt = null;
-  function renderTimer() {
-    timerDisp.textContent = fmtTime(timerLeft);
-    timerToggle.textContent = timerInt ? "一時停止" : (timerLeft < timerTotal && timerLeft > 0 ? "再開" : "開始");
-    timerSub.textContent = timerLeft === 0 ? "終了" : "";
-  }
-  function stopTimer() { if (timerInt) clearInterval(timerInt); timerInt = null; }
-  function beep() {
-    try {
-      var ctx = new (window.AudioContext || window.webkitAudioContext)();
-      [0, 0.25, 0.5].forEach(function (off) {
-        var o = ctx.createOscillator(), g = ctx.createGain();
-        o.frequency.value = 880; g.gain.value = 0.08;
-        o.connect(g); g.connect(ctx.destination);
-        o.start(ctx.currentTime + off); o.stop(ctx.currentTime + off + 0.18);
-      });
-    } catch (e) {}
-  }
-  timerPresets.forEach(function (b) {
-    b.addEventListener("click", function () {
-      stopTimer(); timerTotal = Number(b.dataset.min) * 60; timerLeft = timerTotal;
-      document.title = "新しいタブ"; renderTimer();
-    });
-  });
-  timerToggle.addEventListener("click", function () {
-    if (timerInt) { stopTimer(); renderTimer(); return; }
-    if (timerLeft <= 0) timerLeft = timerTotal;
-    timerEndAt = Date.now() + timerLeft * 1000;
-    timerInt = setInterval(function () {
-      timerLeft = Math.max(0, Math.round((timerEndAt - Date.now()) / 1000));
-      if (timerLeft <= 0) { stopTimer(); beep(); document.title = "タイマー終了"; }
-      renderTimer();
-    }, 250);
-    renderTimer();
-  });
-  timerReset.addEventListener("click", function () {
-    stopTimer(); timerLeft = timerTotal; document.title = "新しいタブ"; renderTimer();
-  });
-  renderTimer();
 
   /* ---------------- memo ---------------- */
   try { memoText.value = localStorage.getItem("schoolNtMemo") || ""; } catch (e) {}

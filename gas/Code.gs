@@ -10,6 +10,9 @@
  *
  * Script Properties (Project Settings > Script properties):
  *   PAGE_PASSWORD        same value as the ai-bridge page password
+ *   BRIDGE_BEARER        (optional) ai-bridge individual token for this
+ *                        client; when set it is used upstream instead of
+ *                        the page password. Never sent to the browser.
  *   SPOTIFY_CONTROL_KEY  Spotify control key (never sent to the browser)
  *
  * Deploy as a web app: execute as "Me", access "Anyone".
@@ -19,7 +22,7 @@
 
 var REPO = "rds9dev/rds9-school-newtab";
 var API_BASE = "https://api.rds9.net";
-var VERSION = "0.1.0";
+var VERSION = "0.3.0";
 
 function doGet() {
   var tpl = HtmlService.createTemplateFromFile("Index");
@@ -97,12 +100,43 @@ function apiYoutube() {
   catch (e) { return ng_(e.message); }
 }
 
-function apiBridgeList(password, since) {
+function bridgeHeaders_(password) {
+  var bearer = PropertiesService.getScriptProperties().getProperty("BRIDGE_BEARER");
+  if (bearer) return { Authorization: "Bearer " + bearer };
+  return { "X-Bridge-Password": password };
+}
+
+function apiBridgeList(password, since, category) {
   try {
     checkPassword_(password);
     var s = Math.max(0, Number(since) || 0);
-    return ok_(fetchJson_(API_BASE + "/bridge/notes?since=" + s + "&limit=100", {
-      headers: { "X-Bridge-Password": password }
+    var cats = ["memo", "chat", "important"];
+    var cat = cats.indexOf(category) >= 0 ? category : "memo";
+    return ok_(fetchJson_(API_BASE + "/bridge/notes?category=" + cat + "&since=" + s + "&limit=100", {
+      headers: bridgeHeaders_(password)
+    }));
+  } catch (e) { return ng_(e.message); }
+}
+
+function apiBridgeCounts(password) {
+  try {
+    checkPassword_(password);
+    return ok_(fetchJson_(API_BASE + "/bridge/notes/counts", {
+      headers: bridgeHeaders_(password)
+    }));
+  } catch (e) { return ng_(e.message); }
+}
+
+function apiBridgeAck(password, noteId) {
+  try {
+    checkPassword_(password);
+    var id = Math.floor(Number(noteId));
+    if (!id || id < 1) throw new Error("bad note id");
+    return ok_(fetchJson_(API_BASE + "/bridge/notes/" + id + "/ack", {
+      method: "post",
+      contentType: "application/json",
+      headers: bridgeHeaders_(password),
+      payload: JSON.stringify({ ack_source: "school-newtab" })
     }));
   } catch (e) { return ng_(e.message); }
 }
@@ -115,17 +149,17 @@ function apiBridgePost(password, payload) {
     if (!text) throw new Error("empty text");
     if (text.length > 2000) throw new Error("text too long");
     var kinds = ["note", "question", "decision", "action"];
-    var mentions = ["muse", "pickle", "cue", "gemini", "antigravity"];
+    var mentions = ["muse", "pickle", "cue", "everyone"];
     var body = {
-      author: "yuto",
       text: text,
-      kind: kinds.indexOf(payload.kind) >= 0 ? payload.kind : "note"
+      kind: kinds.indexOf(payload.kind) >= 0 ? payload.kind : "note",
+      category: payload.category === "chat" ? "chat" : "memo"
     };
     if (mentions.indexOf(payload.mention) >= 0) body.mention = payload.mention;
     return ok_(fetchJson_(API_BASE + "/bridge/notes", {
       method: "post",
       contentType: "application/json",
-      headers: { "X-Bridge-Password": password },
+      headers: bridgeHeaders_(password),
       payload: JSON.stringify(body)
     }));
   } catch (e) { return ng_(e.message); }
