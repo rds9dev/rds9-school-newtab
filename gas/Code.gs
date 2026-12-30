@@ -110,7 +110,7 @@ function apiBridgeList(password, since, category) {
   try {
     checkPassword_(password);
     var s = Math.max(0, Number(since) || 0);
-    var cats = ["memo", "chat", "important"];
+    var cats = ["memo", "important"]; // チャット=内部memo（2026-12-30統合、旧chat要求はmemoへ）
     var cat = cats.indexOf(category) >= 0 ? category : "memo";
     return ok_(fetchJson_(API_BASE + "/bridge/notes?category=" + cat + "&since=" + s + "&limit=100", {
       headers: bridgeHeaders_(password)
@@ -153,7 +153,7 @@ function apiBridgePost(password, payload) {
     var body = {
       text: text,
       kind: kinds.indexOf(payload.kind) >= 0 ? payload.kind : "note",
-      category: payload.category === "chat" ? "chat" : "memo"
+      category: "memo" // チャット固定
     };
     if (mentions.indexOf(payload.mention) >= 0) body.mention = payload.mention;
     return ok_(fetchJson_(API_BASE + "/bridge/notes", {

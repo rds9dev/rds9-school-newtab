@@ -157,7 +157,7 @@
   var bridgeSub = el("span", "sub", ""); bridgeTitle.appendChild(bridgeSub);
   var bridgeTabs = el("div", "bridge-tabs");
   var bridgeBadge = el("span", "bridge-badge", ""); bridgeBadge.hidden = true;
-  [["memo", "メモ"], ["chat", "チャット"], ["important", "重要"]].forEach(function (t) {
+  [["memo", "チャット"], ["important", "重要"]] /* チャット=内部memo（2026-12-30統合） */.forEach(function (t) {
     var b = el("button", "bridge-tab", t[1]); b.type = "button"; b.dataset.category = t[0];
     b.setAttribute("aria-selected", t[0] === "memo" ? "true" : "false");
     if (t[0] === "important") b.appendChild(bridgeBadge);
@@ -436,7 +436,7 @@
     var text = bridgeText.value.trim(); if (!text) return;
     if (!getPassword()) { openSettings(); return; }
     bridgeErr.textContent = "";
-    var payload = { text: text, kind: kindSel.value, category: bridgeCategory === "chat" ? "chat" : "memo" };
+    var payload = { text: text, kind: kindSel.value, category: "memo" }; /* チャット固定 */
     if (mentionSel.value) payload.mention = mentionSel.value;
     rpc("apiBridgePost", [getPassword(), payload]).then(function () {
       bridgeText.value = ""; bridgeForceScroll = true; loadBridge(false);
